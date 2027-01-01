@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="ca"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Abans o després</title>
+<style>
+:root{color-scheme:light dark}
+body{font:18px/1.4 system-ui,sans-serif;background:#23205c;color:#fff;max-width:430px;margin:auto;padding:24px;text-align:center}
+h1{font:900 44px/1 "Arial Narrow",system-ui;color:#ffd23f;margin:12px 0 24px}
+button,input,textarea{font:inherit;width:100%;box-sizing:border-box;border-radius:14px;padding:14px;margin:7px 0;border:0}
+button{background:#ffd23f;color:#23205c;font-weight:800}
+button.alt{background:#ff6f91}
+input,textarea{background:#fff;color:#222}
+.c{background:#fff;color:#23205c;border-radius:10px;padding:8px 12px;margin:6px 0;text-align:left;display:flex;gap:12px}
+.c b{font-size:24px}
+.l{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center}
+.l b{background:#fff;color:#23205c;border-radius:8px;padding:8px;width:62px;box-sizing:border-box}
+.l .g{width:46px;margin:0;padding:8px}
+h1{font-size:30px;margin:0 0 8px}h2{margin:8px 0}
+</style>
+<h1>Abans o després</h1><main id="m"></main>
+<script>
+let songs=`Sau|Boig per tu|1990
+Sopa de Cabra|L'Empordà|1989
+Sopa de Cabra|El boig de la ciutat|1989
+Sopa de Cabra|Camins|1991
+Els Pets|Bon dia|1997
+Els Catarres|Jenifer|2011
+Joan Dausà|Jo mai mai|2012
+Rosalía|Milionària|2019
+The Tyets|Coti x Coti|2023
+The Tyets|Tàndem|2025
+Figa Flawas|La marina sta morena|2024
+La Fúmiga|La penúltima|2025`;
+let extra='';try{extra=localStorage.getItem('extra')||''}catch(e){}
+const $=h=>m.innerHTML=h;
+const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const norm=s=>s.normalize('NFD').replace(/[^a-zA-Z0-9]/g,'').toLowerCase();
+let P=[],turn=0,deck=[],audio=new Audio(),cur;audio.loop=true;
+
+function start(){
+ $(`<p><small>Versió 6</small></p><p>Quants jugadors o equips sou?</p><input id="n" type="number" min="1" max="30" value="2">
+ <button onclick="load(this)">Comença la partida</button>
+ <p>Afegeix cançons (una per línia):<br><small>Artista|Títol|Any</small></p>
+ <textarea id="x" rows="4">${esc(extra)}</textarea>`);
+}
+let lib=[],found=0,got=0;
+const GR=['Sau','Sopa de Cabra','Els Pets','Sangtraït',"Lax'n'Busto",'Gossos','Els Catarres','Txarango','Oques Grasses','The Tyets','Figa Flawas','La Fúmiga','Doctor Prats','Buhos'];
+try{lib=JSON.parse(localStorage.getItem('lib2'))||[]}catch(e){}
+const key=s=>norm(s.a)+norm(s.t.split(/ [(\[-]/)[0]);
+async function get(a){
+ const f=await jp('search/artist?limit=50&q='+encodeURIComponent(a));
+ const art=f&&f.data.find(x=>norm(x.name)==norm(a));
+ let d=art&&await jp('artist/'+art.id+'/top?limit=100');
+ if(!d||!d.data.length)d=await jp('search?limit=100&q='+encodeURIComponent(a));
+ if(art)found++;
+ if(!d)return [];
+ got+=d.data.length;
+ const m=new Map(),years={},out=[];
+ d.data.forEach(r=>{
+  if(!same(r,a)||/directe|en viu|live|èxits|exitos|grandes|millor|best|recopil|anys|karaoke|instrumental|remix/i.test(r.album.title+' '+r.title))return;
+  const k=key({a,t:r.title});if(!m.has(k))m.set(k,r);
+ });
+ for(const r of [...m.values()].sort(()=>Math.random()-.5)){
+  const id=r.album.id;
+  if(!(id in years)){const al=await jp('album/'+id);years[id]=al?+(al.release_date||'').slice(0,4):0}
+  if(years[id]>=1980)out.push({a,t:r.title,y:years[id],id:r.id});
+  if(out.length==15)break;
+ }
+ return out;
+}
+async function load(b){
+ b.disabled=true;
+ if(lib.length<100){
+  lib=[];found=got=0;
+  for(const[i,a]of GR.entries()){b.textContent=`Carregant grups ${i+1}/${GR.length}…`;lib.push(...await get(a))}
+  try{localStorage.setItem('lib2',JSON.stringify(lib))}catch(e){}
+ }
+ const total=all().length;
+ if(total<100&&!confirm(`Només s'han carregat ${total} cançons.\nError: ${why}. Grups trobats: ${found}/${GR.length}. Rebudes: ${got}\nVols jugar igualment?`)){b.disabled=false;b.textContent='Torna-ho a provar';return}
+ begin();
+}
+function all(){const own=(songs+'\n'+extra).split('\n').map(l=>l.split('|').map(s=>s.trim())).filter(a=>a.length==3&&+a[2]).map(a=>({a:a[0],t:a[1],y:+a[2]}));
+ const m=new Map();[...own,...lib].forEach(s=>{if(!m.has(key(s)))m.set(key(s),s)});return [...m.values()]}
+const can=p=>deck.findIndex(s=>!p.cards.some(c=>c.y==s.y));
+function draw(p){const i=can(p);return i<0?null:deck.splice(i,1)[0]}
+function begin(){
+ extra=x.value;try{localStorage.setItem('extra',extra)}catch(e){}
+ const N=Math.min(30,Math.max(1,parseInt(n.value)||1));
+ deck=all().sort(()=>Math.random()-.5);P=[];turn=0;
+ for(let i=0;i<N;i++){const p={cards:[]};const s=draw(p);p.cards.push(s);P.push(p)}
+ pass();
+}
+const line=p=>[...p.cards].sort((a,b)=>a.y-b.y);
+function cards(p){
+ const btn=i=>`<button class="g" aria-label="Posició ${i+1}" onclick="answer(${i})">＋</button>`;
+ return '<div class="l">'+btn(0)+line(p).map((c,i,a)=>`<b>${c.y}</b>`+(a[i+1]&&a[i+1].y-c.y<2?'':btn(i+1))).join('')+'</div>';
+}
+function finish(w){
+ audio.pause();
+ const max=Math.max(...P.map(p=>p.cards.length));
+ w=w||P.map((p,i)=>p.cards.length==max?i+1:0).filter(Boolean).join(' i ');
+ $(`<h2>🏆 Guanya el ${w}!</h2><button onclick="start()">Nova partida</button>`);
+ party();
+}
+function party(){
+ for(let i=0;i<140;i++){
+  const d=document.createElement('i'),r=Math.random,serp=i%5==0;
+  d.style.cssText=`position:fixed;top:-60px;left:${r()*100}vw;width:${serp?5:9}px;height:${serp?55:13}px;border-radius:${serp?9:2}px;background:hsl(${r()*360} 90% 60%);pointer-events:none`;
+  document.body.append(d);
+  d.animate([{transform:'none'},{transform:`translate(${r()*120-60}px,110vh) rotate(${r()*900}deg)`}],{duration:2500+r()*2500,delay:r()*1500,fill:'forwards'}).onfinish=()=>d.remove();
+ }
+ const a=new (window.AudioContext||window.webkitAudioContext)();a.resume();
+ [[523,0,.15],[523,.18,.15],[523,.36,.15],[659,.54,.4],[587,1,.2],[659,1.24,.2],[784,1.48,1]].forEach(([f,t,l])=>[f,f*1.5].forEach(h=>{
+  const o=a.createOscillator(),g=a.createGain(),n=a.currentTime+t;
+  o.type='sawtooth';o.frequency.value=h;g.gain.setValueAtTime(.08,n);g.gain.exponentialRampToValueAtTime(.001,n+l);
+  o.connect(g).connect(a.destination);o.start(n);o.stop(n+l);
+ }));
+}
+function pass(){
+ audio.pause();
+ $(`<h2>Torn del ${turn+1}</h2><p>Passa el mòbil al jugador o equip ${turn+1}.</p><button onclick="play()">Ja el tinc</button>`);
+}
+let seq=0,why='cap';
+try{document.addEventListener('securitypolicyviolation',e=>{why='bloquejat per la pàgina'})}catch(e){}
+function jp(url){
+ return new Promise(ok=>{
+  const cb='dz'+(++seq),sc=document.createElement('script');
+  const end=d=>{if(d&&d.error)why='Deezer: '+d.error.message;clearTimeout(t);sc.remove();window[cb]=()=>{};ok(d&&!d.error?d:null)};
+  const t=setTimeout(()=>{why='temps esgotat';end()},8000);
+  window[cb]=end;sc.onerror=()=>{if(why=='cap')why='connexió rebutjada';end()};
+  sc.src=`https://api.deezer.com/${url}${url.includes('?')?'&':'?'}output=jsonp&callback=${cb}`;
+  setTimeout(()=>document.body.append(sc),120);
+ });
+}
+const same=(r,a)=>r.preview&&norm(r.artist.name)==norm(a);
+async function find(s){
+ let d;
+ if(s.id)d=await jp('track/'+s.id);
+ else{const l=await jp('search?q='+encodeURIComponent(s.a+' '+s.t));if(!l)throw 'net';d=l.data.find(r=>same(r,s.a)&&norm(r.title).includes(norm(s.t)))||{}}
+ if(!d)throw 'net';
+ if(!d.preview)throw 'none';
+ return d.preview;
+}
+async function play(){
+ const p=P[turn];cur=draw(p);
+ if(!cur){
+  if(!P.some(q=>can(q)>=0))return finish();
+  return $(`<p>No queden cançons d'anys nous per a tu.</p><button onclick="next()">Següent torn</button>`);
+ }
+ $('<p>Buscant la cançó…</p>');
+ try{audio.src=await find(cur)}catch(e){
+  if(e=='none')return play();
+  deck.unshift(cur);
+  return $(`<p>No s'ha pogut carregar l'àudio. Revisa la connexió.</p><button onclick="play()">Torna-ho a provar</button>`);
+ }
+ $(`<h2>Jugador ${turn+1}: ${p.cards.length} de 10</h2>
+ <button onclick="if(audio.ended)audio.currentTime=0;audio.play()">▶ Escolta</button>
+ <p>Toca el ＋ on va la cançó</p>${cards(p)}`);
+ audio.play().catch(()=>{});
+}
+function answer(d){
+ audio.pause();
+ const p=P[turn],l=line(p),ok=(d==0||cur.y>=l[d-1].y)&&(d==l.length||cur.y<=l[d].y);
+ if(ok)p.cards.push(cur);
+ const win=p.cards.length>=10;
+ if(win)return finish(turn+1);
+ $(`<h2>${ok?'Correcte!':'Has fallat'}</h2>
+ <div class="c"><b>${cur.y}</b><span>${esc(cur.t)}<br><small>${esc(cur.a)}</small></span></div>
+ <button onclick="next()">Següent torn</button>`);
+}
+function next(){turn=(turn+1)%P.length;pass()}
+start();
+</script></html>
